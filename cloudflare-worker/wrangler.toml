@@ -12,16 +12,6 @@ DNS_TTL = "60"
 PROBE_TIMEOUT_MS = "4500"
 FAIL_CONFIRM_RETRIES = "3"
 RECOVER_CONFIRM_CHECKS = "2"
+RECOVER_DELAY_MS = "4000"
 FORCE_MAINTENANCE = "false"
 
-# Все чувствительные данные хранятся ТОЛЬКО в приватных Secrets внутри Cloudflare
-# (Settings -> Variables and Secrets -> Add -> Secret), НЕ в Git:
-#   CF_API_TOKEN     — API-токен Cloudflare (Zone -> DNS -> Edit только для своей зоны)
-#   DOMAIN           — твой корневой домен
-#   ORIGIN_IP        — IP-адрес основного сервера
-#   FALLBACK_TARGET  — CNAME-цель GitHub Pages (вида <org>.github.io)
-#   PROBE_URL        — прямой HTTP(S) health-check приложения на отдельном hostname
-#                      основного сервера; без него проверяется только TCP-порт
-#   ADMIN_SECRET     — (по желанию) твой пароль для просмотра /status?secret=...
-#   TG_BOT_TOKEN     — (по желанию) токен Telegram-бота
-#   TG_CHAT_ID       — (по желанию) твой Telegram ID

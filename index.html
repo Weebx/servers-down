@@ -668,6 +668,7 @@
   var PAGE_MARKER = "ERR_MNT_W72";
   var POLL_INTERVAL_MS = 15000;
   var DNS_WAIT_RETRY_MS = 8000;
+  var DNS_WAIT_TIMEOUT_MS = 90000;
 
   var sinceEl = document.getElementById("since");
   var topbarTextEl = document.getElementById("topbarText");
@@ -687,6 +688,7 @@
   var isOnline = false;
   var isChecking = false;
   var waitingForDnsSwitch = false;
+  var dnsWaitStartedAt = 0;
   var lastCheckAt = 0;
 
   function pad(n) { return (n < 10 ? "0" : "") + n; }
@@ -846,6 +848,8 @@
   if (enterBtnEl) {
     enterBtnEl.addEventListener("click", function (e) {
       e.preventDefault();
+      // Уже ждём переключения DNS — повторные клики не плодят параллельные циклы
+      if (waitingForDnsSwitch) return;
       if (enterLabelEl) enterLabelEl.textContent = "Открываем сайт…";
 
       checkSameOriginSite().then(function (siteReady) {
@@ -857,23 +861,58 @@
         }
 
         // Если сервер уже работает, но у провайдера/браузера ещё старый кэш DNS (~1–2 мин) —
-        // честно пишем об этом и автоматически перекинем пользователя, как только кэш обновится
+        // честно пишем об этом и автоматически перекинем пользователя, как только кэш обновится.
+        // Но не вечно: через DNS_WAIT_TIMEOUT_MS возвращаем кнопку, чтобы можно было повторить.
         waitingForDnsSwitch = true;
+        dnsWaitStartedAt = Date.now();
         if (enterLabelEl) enterLabelEl.textContent = "Ждём обновления DNS…";
         if (panelEtaEl) {
           panelEtaEl.innerHTML = '<span class="accent">обновляется кэш DNS (~1 мин) · откроем сами</span>';
         }
-        setTimeout(function retryUntilSwitched() {
-          checkSameOriginSite().then(function (readyNow) {
-            if (readyNow) {
-              window.location.replace(SITE_URL + "?v=" + Date.now());
-            } else {
-              setTimeout(retryUntilSwitched, DNS_WAIT_RETRY_MS);
-            }
-          });
-        }, DNS_WAIT_RETRY_MS);
+        setTimeout(retryUntilSwitched, DNS_WAIT_RETRY_MS);
       });
     });
+  }
+
+  function restoreEnterButton() {
+    waitingForDnsSwitch = false;
+    if (enterLabelEl) enterLabelEl.textContent = "Войти на сайт";
+    if (panelEtaEl) {
+      panelEtaEl.innerHTML = isOnline
+        ? '<span class="accent">сервер работает · обновляется DNS</span>'
+        : 'сообщим в <span class="accent">Telegram</span>';
+    }
+  }
+
+  function retryUntilSwitched() {
+    if (!waitingForDnsSwitch) return;
+
+    // Не дали DNS переключиться за отведённое время — отпускаем кнопку,
+    // пользователь сможет кликнуть ещё раз (кэш мог обновиться позже)
+    if (Date.now() - dnsWaitStartedAt > DNS_WAIT_TIMEOUT_MS) {
+      restoreEnterButton();
+      return;
+    }
+
+    // Заодно проверяем, что бэкенд вообще жив — если сервер снова упал,
+    // нет смысла ждать DNS
+    Promise.all([checkSameOriginSite(), checkBackendServer()])
+      .then(function (results) {
+        if (!waitingForDnsSwitch) return;
+        if (results[0]) {
+          window.location.replace(SITE_URL + "?v=" + Date.now());
+          return;
+        }
+        if (!results[1]) {
+          // Сервер опять недоступен — отменяем ожидание DNS
+          restoreEnterButton();
+          return;
+        }
+        setTimeout(retryUntilSwitched, DNS_WAIT_RETRY_MS);
+      })
+      .catch(function () {
+        if (waitingForDnsSwitch) setTimeout(retryUntilSwitched, DNS_WAIT_RETRY_MS);
+      });
   }
 
   // Режимы быстрого предпросмотра (?preview=online / ?preview=down) для визуальной проверки без выключения ПК
